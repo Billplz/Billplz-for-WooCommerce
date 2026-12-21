@@ -533,7 +533,7 @@ class WC_Billplz_Gateway extends WC_Payment_Gateway
     if (!empty($bill_id = $order->get_transaction_id())) {
       list($rheader, $rbody) = $billplz->toArray($billplz->getBill($bill_id));
       if ($rheader === 200 && $rbody['paid'] && $rbody['reference_2'] == $order->get_id()){
-        self::complete_payment_process($order, ['id' => $bill_id, 'type' => 'requery'], $this->is_sandbox);
+        self::complete_payment_process($order, $rbody, 'requery', $this->is_sandbox);
         return true;
       }  
       $this->delete_previously_assoc_bill($order->get_id(), $bill_id);
@@ -651,17 +651,61 @@ class WC_Billplz_Gateway extends WC_Payment_Gateway
     }
   }
 
-  public static function complete_payment_process($order, $data, $is_sandbox)
+  /**
+   * Check that the amount paid on the bill matches the order total.
+   */
+  private static function validate_amount($order, $bill)
   {
-    $referer = "<br>Sandbox: " . ($is_sandbox ? 'Yes' : 'No');
-    $referer .= "<br>Bill ID: " . $data['id'];
-    $referer .= "<br>Order ID: " . $order->get_id();
-    $referer .= "<br>Type: " . $data['type'];
+    if (!isset($bill['paid_amount'])) {
+      return false;
+    }
 
-    $order->add_order_note('Payment Status: SUCCESSFUL ' . $referer);
-    $order->payment_complete($data['id']);
-    self::log('Order #' . $order->get_id() . ' updated in WooCommerce as Paid for Bill ID: ' . $data['id']);
+    // Billplz amounts are in cents, so convert the order total to cents before comparing
+    $paid_amount = (int) $bill['paid_amount'];
+    $order_amount = (int) round($order->get_total() * 100);
+
+    return $paid_amount === $order_amount;
+  }
+
+  /**
+   * Mark the order as paid once the bill amount is verified.
+   */
+  public static function complete_payment_process($order, $bill, $type, $is_sandbox)
+  {
+    // The redirect has no paid amount, so the callback checks it after the order is completed
+    if ($type !== 'bill_redirect' && !self::validate_amount($order, $bill)) {
+      $paid_amount = wc_format_decimal(($bill['paid_amount'] ?? 0) / 100, 2);
+
+      self::log('Payment error: Amounts do not match (paid ' . $paid_amount . ') for Order #' . $order->get_id() . ' and Bill ID: ' . $bill['id']);
+
+      // Put this order on hold for manual checking
+      $order->update_status('on-hold', sprintf(__('Validation error: Billplz amounts do not match (paid %s).', 'bfw'), $paid_amount));
+
+      return false;
+    }
+
+    // The redirect may have completed this order already
+    if ($order->is_paid()) {
+      return true;
+    }
+
+    $bill_id = $bill['id'];
+    $order_id = $order->get_id();
+
+    $note = 'Payment Status: SUCCESSFUL ';
+    $note .= '<br>Sandbox: ' . ($is_sandbox ? 'Yes' : 'No');
+    $note .= '<br>Bill ID: ' . $bill_id;
+    $note .= '<br>Order ID: ' . $order_id;
+    $note .= '<br>Type: ' . $type;
+
+    $order->add_order_note($note);
+    $order->payment_complete($bill_id);
+
+    self::log('Order #' . $order_id . ' updated in WooCommerce as Paid for Bill ID: ' . $bill_id);
+
     do_action('bfw_on_payment_success_update', $order);
+
+    return true;
   }
 
   public function check_response()
@@ -712,8 +756,12 @@ class WC_Billplz_Gateway extends WC_Payment_Gateway
     }
     
     if (bfw_get_bill_state($order_id, $data['id']) == 'due' && $data['paid']) {
-      bfw_update_bill($data['id'], 'paid', $order_id);
-      self::complete_payment_process($order, $data, $this->is_sandbox);
+      // Keep the bill due on redirect so the callback still checks the paid amount
+      if ($data['type'] === 'bill_callback') {
+        bfw_update_bill($data['id'], 'paid', $order_id);
+      }
+
+      self::complete_payment_process($order, $data, $data['type'], $this->is_sandbox);
     }
 
     if ($data['type'] === 'bill_redirect') {
