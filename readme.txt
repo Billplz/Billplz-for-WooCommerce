@@ -24,7 +24,7 @@ Billplz payment integration for WooCommerce.
 == Changelog ==
 
 = 3.28.17 - 2026-12-21 =
-* FIXED: Paid amount verification against order total before marking order as paid
+* FIXED: Order is put on hold when the paid amount does not match the order total
 
 = 3.28.16 - 2026-11-17 =
 * FIXED: Bill and order verification when updating payment status
