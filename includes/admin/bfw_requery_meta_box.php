@@ -74,7 +74,7 @@ function bfw_process_meta_box_actions($order)
   }
 
   bfw_update_bill($bill_id, 'paid', $order_id);
-  WC_Billplz_Gateway::complete_payment_process($order, ['id' => $bill_id, 'type' => 'requery'], $is_sandbox);
+  WC_Billplz_Gateway::complete_payment_process($order, $rbody, 'requery', $is_sandbox);
 }
 
 add_action( 'woocommerce_order_action_bfw_requery', 'bfw_process_meta_box_actions');

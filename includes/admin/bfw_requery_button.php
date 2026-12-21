@@ -71,7 +71,7 @@ function bfw_requery_status()
     if ($rbody['paid']){
       bfw_update_bill($bill_id, 'paid', $order->get_id());
       
-      WC_Billplz_Gateway::complete_payment_process($order, ['id' => $bill_id, 'type' => 'requery'], $is_sandbox); 
+      WC_Billplz_Gateway::complete_payment_process($order, $rbody, 'requery', $is_sandbox); 
     }
   }
 

@@ -59,7 +59,7 @@ function bfw_bill_inquiry($bill_id, $order_id, $attempts = 0)
 
   bfw_update_bill($bill_id, 'paid', $order_id);
   
-  WC_Billplz_Gateway::complete_payment_process($order, ['id' => $bill_id, 'type' => 'requery'], $is_sandbox);
+  WC_Billplz_Gateway::complete_payment_process($order, $rbody, 'requery', $is_sandbox);
 }
 
   
